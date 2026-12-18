@@ -43,6 +43,12 @@ public class GestureMachineTests
             LastGrid = grid;
         }
         public void SetTimer(bool enabled) => TimerRunning = enabled;
+
+        public List<(nint Window, RectI Bounds)> Previews = [];
+        public List<nint> PutBack = [];
+
+        public void Preview(nint window, RectI bounds) => Previews.Add((window, bounds));
+        public void CancelPreview(nint window) => PutBack.Add(window);
     }
 
     private static (GestureMachine Machine, FakeHost Host) Create(GestureConfig? config = null)
@@ -650,5 +656,162 @@ public class GestureMachineTests
         Assert.Equal(OverlayKind.Select, host.Overlay!.Kind);
         Assert.True(machine.OnButtonDown(TriggerButton.Right, new PointI(900, 600)));
         Assert.Equal(OverlayKind.Anchor, host.Overlay!.Kind);
+    }
+
+    private static readonly GestureConfig Live = new(LivePreview: true);
+
+    [Fact]
+    public void Without_live_preview_the_window_stays_put_until_release()
+    {
+        var (machine, host) = Create();
+        StartDrag(machine);
+        machine.OnButtonDown(TriggerButton.Right, new PointI(500, 300));
+        machine.OnMoveSizeEnd(Window);
+        machine.OnButtonUp(TriggerButton.Right, new PointI(500, 300));
+        machine.OnMove(new PointI(1300, 1000));
+
+        Assert.Empty(host.Previews);
+        Assert.False(host.Overlay!.Live);
+
+        machine.OnLeftUp(new PointI(1300, 1000));
+        Assert.Empty(host.Previews);
+        Assert.Empty(host.PutBack);
+        Assert.Single(host.Placements);
+    }
+
+    [Fact]
+    public void With_live_preview_the_window_follows_the_selection()
+    {
+        var (machine, host) = Create(Live);
+        StartDrag(machine);
+
+        // The system is still moving the window: it is not touched yet.
+        machine.OnButtonDown(TriggerButton.Right, new PointI(500, 300));
+        Assert.Empty(host.Previews);
+        Assert.True(host.Overlay!.Live);
+
+        // The system has let go: the window goes to the cell under the cursor.
+        machine.OnMoveSizeEnd(Window);
+        Assert.Equal([(Window, new RectI(480, 260, 960, 520))], host.Previews);
+
+        // Moving inside the same cell changes nothing.
+        machine.OnMove(new PointI(520, 320));
+        Assert.Single(host.Previews);
+
+        // While the grid button is held, the window follows the cursor cell by cell.
+        machine.OnMove(new PointI(1000, 300));
+        Assert.Equal((Window, new RectI(960, 260, 1440, 520)), host.Previews[^1]);
+
+        // Corner fixed, then stretched: the window grows with the selection.
+        machine.OnButtonUp(TriggerButton.Right, new PointI(1000, 300));
+        machine.OnMove(new PointI(1300, 1000));
+        Assert.Equal((Window, new RectI(960, 260, 1440, 1040)), host.Previews[^1]);
+        Assert.Equal(3, host.Previews.Count);
+
+        // Releasing places it there for good, and nothing is put back.
+        machine.OnLeftUp(new PointI(1300, 1000));
+        Assert.Equal([(Window, new RectI(960, 260, 1440, 1040), false)], host.Placements);
+        Assert.Empty(host.PutBack);
+        Assert.Equal(new CellSpan(2, 1, 2, 3), host.LastGrid!.Value.Span);
+    }
+
+    [Fact]
+    public void The_wheel_refits_the_window_at_once()
+    {
+        var (machine, host) = Create(Live);
+        StartDrag(machine);
+        machine.OnButtonDown(TriggerButton.Right, new PointI(100, 100));
+        machine.OnMoveSizeEnd(Window);
+        Assert.Equal((Window, new RectI(0, 0, 480, 260)), host.Previews[^1]);
+
+        machine.OnWheel(new PointI(100, 100), 120);
+
+        Assert.Equal((Window, new RectI(0, 0, 384, 208)), host.Previews[^1]);
+    }
+
+    [Fact]
+    public void Cancelling_puts_the_window_back()
+    {
+        var (machine, host) = Create(Live);
+        StartDrag(machine);
+        machine.OnButtonDown(TriggerButton.Right, new PointI(500, 300));
+        machine.OnMoveSizeEnd(Window);
+        Assert.Single(host.Previews);
+
+        machine.OnCancelKey();
+
+        Assert.Equal([Window], host.PutBack);
+        Assert.Empty(host.Placements);
+
+        // Releasing afterwards does nothing more.
+        machine.OnLeftUp(new PointI(500, 300));
+        Assert.Equal([Window], host.PutBack);
+        Assert.Empty(host.Placements);
+    }
+
+    [Fact]
+    public void Cancelling_before_the_window_moved_has_nothing_to_put_back()
+    {
+        var (machine, host) = Create(Live);
+        StartDrag(machine);
+        machine.OnButtonDown(TriggerButton.Right, new PointI(500, 300));
+
+        // The fallback timer made the cancel key available before the system reported.
+        machine.OnTimer();
+        machine.OnCancelKey();
+
+        Assert.Empty(host.Previews);
+        Assert.Empty(host.PutBack);
+    }
+
+    [Fact]
+    public void Releasing_before_the_system_lets_go_places_without_a_preview()
+    {
+        var (machine, host) = Create(Live);
+        StartDrag(machine);
+        machine.OnButtonDown(TriggerButton.Right, new PointI(500, 300));
+        machine.OnLeftUp(new PointI(500, 300));
+        machine.OnButtonUp(TriggerButton.Right, new PointI(500, 300));
+
+        Assert.Empty(host.Previews);
+        Assert.Empty(host.Placements);
+
+        machine.OnMoveSizeEnd(Window);
+
+        Assert.Empty(host.Previews);
+        Assert.Equal([(Window, new RectI(480, 260, 960, 520), false)], host.Placements);
+    }
+
+    [Fact]
+    public void Each_placement_starts_with_nothing_to_put_back()
+    {
+        var (machine, host) = Create(Live);
+        StartDrag(machine);
+        machine.OnButtonDown(TriggerButton.Right, new PointI(500, 300));
+        machine.OnMoveSizeEnd(Window);
+        machine.OnLeftUp(new PointI(500, 300));
+        machine.OnButtonUp(TriggerButton.Right, new PointI(500, 300));
+        host.Previews.Clear();
+
+        // A second placement, cancelled before the window follows.
+        StartDrag(machine);
+        machine.OnButtonDown(TriggerButton.Right, new PointI(500, 300));
+        machine.OnTimer();
+        machine.OnCancelKey();
+
+        Assert.Empty(host.PutBack);
+    }
+
+    [Fact]
+    public void Moving_on_the_grid_with_the_key_held_is_not_a_preview()
+    {
+        var (machine, host) = Create(Live);
+        host.ModifierDown = true;
+        StartDrag(machine);
+        machine.OnMove(new PointI(700, 400));
+
+        Assert.Equal(OverlayKind.SnapMove, host.Overlay!.Kind);
+        Assert.False(host.Overlay.Live);
+        Assert.Empty(host.Previews);
     }
 }

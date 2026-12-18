@@ -787,7 +787,8 @@ public partial class App : Application
                 _settings.EdgeGap,
                 SnapMoveEnabled: _settings.SnapMoveModifier != SnapModifier.None,
                 Paused: _paused,
-                GridButton: _settings.GridButton);
+                GridButton: _settings.GridButton,
+                LivePreview: _settings.LivePreview);
 
             _input.CancelKey = _settings.CancelKeyCode;
 

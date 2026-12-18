@@ -6,7 +6,7 @@ A *mullion* is the bar that divides a window into panes. Mullion divides your
 screen the same way: drag a window, right-click, and stretch it over the cells
 you want.
 
-![The grid overlay with a 2 × 2 selection](docs/overlay.png)
+![The grid with a 2 × 2 selection: the window itself is already there, framed in blue](docs/overlay.png)
 
 Mullion is a free, open-source take on the right-click-while-dragging gesture of
 the discontinued WindowGrid by Joshua Wilding. It shares no code with it.
@@ -15,14 +15,22 @@ the discontinued WindowGrid by Joshua Wilding. It shares no code with it.
 
 1. Start dragging a window by its title bar, as usual.
 2. While still holding the left button, **press the right button**. The grid
-   appears and the window returns to where it was.
+   appears and the window jumps to the cell under the cursor.
 3. Keep the right button down to move the first corner; **release it** to fix
    that corner.
-4. Move the mouse to stretch the selection over more cells.
-5. **Release the left button.** The window fills the selection.
+4. Move the mouse to stretch the selection over more cells. The window itself
+   stretches with it, so you see the result as you choose.
+5. **Release the left button.** The window stays there.
 
 A quick right-click followed by releasing the left button puts the window on the
 single cell under the cursor.
+
+The window follows the selection because that shows the true result, including
+a program that refuses to become as small or as large as you asked. A program
+that is slow to redraw may trail a little behind the blue frame; it catches up
+when you pause. If you would rather have the window stay where it is until you
+let go, with the selection drawn as a coloured rectangle, untick **Settings… →
+Grid → Move and resize the window itself while I choose**.
 
 While the grid is showing:
 
@@ -30,7 +38,7 @@ While the grid is showing:
 |---|---|
 | Mouse wheel | Adds or removes one column and one row per notch, for this placement only (from 1 up to 100) |
 | Right-click again | Picks a new first corner |
-| Esc | Cancels; the window stays where it was |
+| Esc | Cancels; the window goes back to where it was, maximized if it was |
 
 Ordinary dragging and Windows' own edge snapping are untouched unless you
 right-click.
@@ -171,8 +179,8 @@ Right-click the Mullion icon in the notification area and choose **Settings…**
 (or double-click the icon).
 
 - **Grid**: number of columns and rows, from 1 to 100 each and 60 × 60 to begin
-  with (the same grid is used on every monitor); the gap between neighbouring
-  windows and the gap at
+  with (the same grid is used on every monitor); whether the window itself
+  follows the selection; the gap between neighbouring windows and the gap at
   the screen edges (zero means windows sit flush); the mouse button that shows
   the grid and the key that cancels it; and the key for moving on the grid.
 - **Zones**: the saved zones and their shortcuts, and the shortcut for arranging
@@ -180,7 +188,9 @@ Right-click the Mullion icon in the notification area and choose **Settings…**
 - **Rules**: which programs' windows go to which zone when they open.
 - **Exclusions**: programs Mullion leaves alone.
 - **Appearance**: colour and opacity of the tint, the grid lines and the
-  selection.
+  selection. While the window itself follows the selection, the selection is a
+  frame in its colour with nothing inside, and the tint and lines stop at its
+  edge.
 - **General**: start Mullion when you sign in to Windows; run it as
   administrator; look for new versions; export and import the settings.
 

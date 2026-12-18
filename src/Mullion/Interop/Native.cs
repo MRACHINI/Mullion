@@ -239,6 +239,28 @@ internal static class Native
     [DllImport("user32.dll")]
     public static extern nint GetAncestor(nint window, uint flags);
 
+    /// <summary>A window's state (normal, maximized, minimized) and the bounds it has when normal.</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct WINDOWPLACEMENT
+    {
+        public uint Length;
+        public uint Flags;
+        public uint ShowCommand;
+        public POINT MinPosition;
+        public POINT MaxPosition;
+        public RECT NormalPosition;
+    }
+
+    public const uint SW_SHOWMAXIMIZED = 3;
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool GetWindowPlacement(nint window, ref WINDOWPLACEMENT placement);
+
+    [DllImport("user32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    public static extern bool SetWindowPlacement(nint window, ref WINDOWPLACEMENT placement);
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW")]
     public static extern nint GetWindowLongPtr(nint window, int index);
 

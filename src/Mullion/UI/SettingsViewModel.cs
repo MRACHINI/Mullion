@@ -72,6 +72,12 @@ internal sealed class SettingsViewModel : INotifyPropertyChanged
         set => Set(_settings.SnapMoveModifier, value, v => _settings.SnapMoveModifier = v);
     }
 
+    public bool LivePreview
+    {
+        get => _settings.LivePreview;
+        set => Set(_settings.LivePreview, value, v => _settings.LivePreview = v);
+    }
+
     /// <summary>The mouse buttons that can show the grid, with the words shown for each.</summary>
     public static IReadOnlyList<KeyValuePair<TriggerButton, string>> GridButtons { get; } =
     [

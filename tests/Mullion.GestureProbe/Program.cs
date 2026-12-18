@@ -498,7 +498,11 @@ try
             Mouse.MiddleUp();
             Thread.Sleep(120);
             Mouse.Glide(a.X, a.Y, b.X, b.Y);
-            Thread.Sleep(150);
+            Thread.Sleep(400);
+
+            // These settings switch the live preview off: only the selection is drawn.
+            Check("With the live preview off, the window stays put while choosing", Win.Frame(window), before);
+
             Mouse.LeftUp();
             Thread.Sleep(700);
 
@@ -592,7 +596,11 @@ try
         Mouse.RightUp();
         Thread.Sleep(120);
         Mouse.Glide(a.X, a.Y, b.X, b.Y);
-        Thread.Sleep(150);
+        Thread.Sleep(400);
+
+        // The window itself follows the selection, before anything is released.
+        var selection = new Win.RECT(work.Left + (w / 4), work.Top + (h / 4), work.Left + (w * 3 / 4), work.Top + (h * 3 / 4));
+        Check("While choosing, the window itself is already on cells (1,1) to (2,2)", Win.Frame(window), selection);
 
         // Optional second argument: a file to save a half-size picture of the grid to.
         if (args.Length > 1)
@@ -678,12 +686,62 @@ try
         Thread.Sleep(60);
         Mouse.RightUp();
         Thread.Sleep(500);
+
+        // By now the window has followed the cursor to the cell under it.
+        CheckThat("While choosing, the window has left the place it was dragged from", !Win.Frame(window).Equals(before));
+
         Keyboard.Tap(0x1B);
-        Thread.Sleep(200);
+        Thread.Sleep(400);
+        Check("Esc cancels and the window is back where the drag started, before the button is released", Win.Frame(window), before);
         Mouse.LeftUp();
         Thread.Sleep(700);
 
         Check("Esc cancels and the window stays where the drag started", Win.Frame(window), before);
+    }
+
+    // 4b. A maximized window that followed the selection and was then abandoned
+    // is maximized again, and still remembers the size it had before.
+    {
+        var normal = Win.Frame(window);
+        Win.ShowWindow(window, 3);
+        Thread.Sleep(500);
+        var maximized = Win.Frame(window);
+        var grip = Grip(maximized);
+
+        Mouse.MoveTo(grip.X, grip.Y);
+        Thread.Sleep(60);
+        if (Win.RootWindowAt(grip.X, grip.Y) != window)
+        {
+            // Something always-on-top sits over the title bar; leave this one out
+            // rather than click on it.
+            Console.WriteLine("SKIP  A maximized window is maximized again after Esc (its title bar is covered)");
+        }
+        else
+        {
+            Press(grip.X, grip.Y);
+            Mouse.Glide(grip.X, grip.Y, grip.X + 200, grip.Y + 300);
+            Thread.Sleep(300);
+            Mouse.RightDown();
+            Thread.Sleep(60);
+            Mouse.RightUp();
+            Thread.Sleep(600);
+            CheckThat("A maximized window also follows the selection", !Win.IsZoomed(window));
+
+            Keyboard.Tap(0x1B);
+            Thread.Sleep(500);
+            Mouse.LeftUp();
+            Thread.Sleep(700);
+            CheckThat("After Esc it is maximized again", Win.IsZoomed(window) && Win.Frame(window).Equals(maximized));
+        }
+
+        // Only the size: Windows itself moves the restored position to where a
+        // maximized window was dragged, whether or not the drag is abandoned.
+        Win.ShowWindow(window, 9);
+        Thread.Sleep(500);
+        var restored = Win.Frame(window);
+        CheckThat(
+            "Restored, it has the size it had before it was maximized",
+            restored.Right - restored.Left == normal.Right - normal.Left && restored.Bottom - restored.Top == normal.Bottom - normal.Top);
     }
 
     // 5. The move-on-grid key while dragging snaps the window to the grid without resizing it.
@@ -1164,6 +1222,9 @@ internal static class Win
 
     [DllImport("user32.dll")]
     public static extern bool ShowWindow(nint window, int command);
+
+    [DllImport("user32.dll")]
+    public static extern bool IsZoomed(nint window);
 
     private delegate bool MonitorEnumProc(nint monitor, nint deviceContext, ref RECT rect, nint data);
 

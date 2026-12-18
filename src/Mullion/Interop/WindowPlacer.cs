@@ -26,6 +26,60 @@ internal static class WindowPlacer
         Native.SetWindowPos(window, Native.HWND_NOTOPMOST, 0, 0, 0, 0, Flags);
     }
 
+    /// <summary>Where a window was, and whether it was maximized, so it can be put back exactly.</summary>
+    public readonly record struct Snapshot(bool Maximized, Native.WINDOWPLACEMENT Placement, RectI Outer);
+
+    /// <summary>Notes where a window is now; null when it cannot be read.</summary>
+    public static Snapshot? Capture(nint window)
+    {
+        var placement = new Native.WINDOWPLACEMENT
+        {
+            Length = (uint)System.Runtime.InteropServices.Marshal.SizeOf<Native.WINDOWPLACEMENT>(),
+        };
+
+        if (!Native.IsWindow(window)
+            || !Native.GetWindowPlacement(window, ref placement)
+            || !Native.GetWindowRect(window, out var outer))
+        {
+            return null;
+        }
+
+        return new Snapshot(Native.IsZoomed(window), placement, outer.ToRectI());
+    }
+
+    /// <summary>Puts a window back the way <see cref="Capture"/> found it.</summary>
+    public static void Restore(nint window, Snapshot snapshot)
+    {
+        if (!Native.IsWindow(window))
+        {
+            return;
+        }
+
+        if (snapshot.Maximized)
+        {
+            // Also gives back the size the window returns to when it is no longer
+            // maximized, which moving it about has changed.
+            var placement = snapshot.Placement;
+            placement.ShowCommand = Native.SW_SHOWMAXIMIZED;
+            Native.SetWindowPlacement(window, ref placement);
+            return;
+        }
+
+        const uint Flags = Native.SWP_NOZORDER | Native.SWP_NOACTIVATE | Native.SWP_NOOWNERZORDER;
+        var outer = snapshot.Outer;
+
+        // Twice at most: a window coming back from a monitor with a different
+        // scale may resize itself on the way.
+        for (int pass = 0; pass < 2; pass++)
+        {
+            Native.SetWindowPos(window, 0, outer.Left, outer.Top, outer.Width, outer.Height, Flags);
+            if (Native.GetWindowRect(window, out var now) && now.ToRectI() == outer)
+            {
+                return;
+            }
+        }
+    }
+
     /// <summary>
     /// Moves a window so that its visible bounds match <paramref name="target"/>.
     /// With <paramref name="keepSize"/>, or for a window that cannot be resized,

@@ -671,32 +671,26 @@ internal sealed class InputThread : IGestureHost, IDisposable
 
     void IGestureHost.HideOverlay() => PostOverlay(null);
 
+    // Moving a window waits for the application that owns it, so it is done away
+    // from this thread: a slow application must not make the mouse stutter.
+    private readonly WindowMover _mover = new();
+
     /// <summary>
     /// Called on a worker thread after a window was placed on grid cells with the
     /// mouse gesture, with the window and the cells.
     /// </summary>
-    public Action<nint, GridPlacement>? GridPlaced { get; set; }
-
-    void IGestureHost.Place(nint window, RectI bounds, bool keepSize, GridPlacement? grid)
+    public Action<nint, GridPlacement>? GridPlaced
     {
-        // Moving a window waits for the application that owns it. Do that away from
-        // this thread so a slow application cannot make the mouse stutter.
-        Task.Run(() =>
-        {
-            try
-            {
-                WindowPlacer.Place(window, bounds, keepSize);
-                if (grid is { } cells)
-                {
-                    GridPlaced?.Invoke(window, cells);
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Write("Placing a window failed.", ex);
-            }
-        });
+        get => _mover.GridPlaced;
+        set => _mover.GridPlaced = value;
     }
+
+    void IGestureHost.Place(nint window, RectI bounds, bool keepSize, GridPlacement? grid) =>
+        _mover.Place(window, bounds, keepSize, grid);
+
+    void IGestureHost.Preview(nint window, RectI bounds) => _mover.Preview(window, bounds);
+
+    void IGestureHost.CancelPreview(nint window) => _mover.PutBack(window);
 
     /// <summary>Hands the newest overlay state to the user interface, skipping any it has not drawn yet.</summary>
     private void PostOverlay(OverlayModel? model)

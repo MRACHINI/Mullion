@@ -104,6 +104,10 @@
                                           Minimum="1" Maximum="{Binding MaxGridSize}" Value="{Binding Rows}"
                                           AutomationProperties.Name="Rows" />
                         </Grid>
+                        <CheckBox Margin="0,10,0,0" Content="Move and resize the window itself while I choose"
+                                  IsChecked="{Binding LivePreview}" />
+                        <TextBlock Style="{StaticResource Hint}" Margin="20,4,0,0"
+                                   Text="The window follows your selection, so you see the result before you let go. When this is off, the window stays where it is and the selection is drawn as a coloured rectangle." />
 
                         <TextBlock Style="{StaticResource Section}" Text="Margins" />
                         <Grid Style="{StaticResource Row}">

@@ -78,6 +78,13 @@ public sealed class Settings
 
     public int Columns { get; set; } = DefaultGridSize;
     public int Rows { get; set; } = DefaultGridSize;
+    /// <summary>
+    /// Whether the window itself moves and resizes to the selection while the user
+    /// is still choosing cells. When off it stays put until the button is released
+    /// and only the selection is drawn.
+    /// </summary>
+    public bool LivePreview { get; set; } = true;
+
     public int WindowGap { get; set; }
     public int EdgeGap { get; set; }
     public SnapModifier SnapMoveModifier { get; set; } = SnapModifier.Ctrl;
@@ -224,6 +231,7 @@ public sealed class Settings
     {
         Columns = other.Columns;
         Rows = other.Rows;
+        LivePreview = other.LivePreview;
         WindowGap = other.WindowGap;
         EdgeGap = other.EdgeGap;
         SnapMoveModifier = other.SnapMoveModifier;

@@ -8,7 +8,8 @@ public sealed record GestureConfig(
     int EdgeGap = 0,
     bool SnapMoveEnabled = true,
     bool Paused = false,
-    TriggerButton GridButton = TriggerButton.Right);
+    TriggerButton GridButton = TriggerButton.Right,
+    bool LivePreview = false);
 
 public enum OverlayKind
 {
@@ -29,7 +30,11 @@ public sealed record OverlayModel(
     int Rows,
     RectI Highlight,
     CellSpan? Span,
-    OverlayKind Kind);
+    OverlayKind Kind,
+
+    // True when the window itself is moved to the highlight as the selection
+    // changes, so the overlay frames the highlight rather than filling it.
+    bool Live = false);
 
 /// <summary>
 /// The grid cells a window was placed on: enough to put another window in the
@@ -72,6 +77,19 @@ public interface IGestureHost
     /// for a move that only snapped to grid lines.
     /// </param>
     void Place(nint window, RectI bounds, bool keepSize, GridPlacement? grid);
+
+    /// <summary>
+    /// Moves a window to where the selection now is, while the user is still
+    /// choosing. Called often; only the newest call matters, and it must not wait
+    /// for the window's application.
+    /// </summary>
+    void Preview(nint window, RectI bounds);
+
+    /// <summary>
+    /// Puts a window back where it was before the first <see cref="Preview"/> of
+    /// this selection: the user abandoned it.
+    /// </summary>
+    void CancelPreview(nint window);
 
     /// <summary>Starts or stops a one-shot timer that calls <see cref="GestureMachine.OnTimer"/>.</summary>
     void SetTimer(bool enabled);
@@ -123,6 +141,10 @@ public sealed class GestureMachine
     // Wheel movement not yet turned into a step.
     private int _wheel;
     private const int WheelNotch = 120;
+
+    // Where the window was last sent while the user is still choosing; null
+    // when it has not been moved yet and so needs no putting back.
+    private RectI? _previewed;
     private OverlayModel? _shown;
     private (nint Window, RectI Bounds, bool KeepSize, GridPlacement? Grid)? _pending;
 
@@ -304,6 +326,9 @@ public sealed class GestureMachine
             _systemMoveEnded = true;
             _host.SetTimer(false);
             _host.SetCancelKeyEnabled(true);
+
+            // The system has let go of the window, so it can follow the selection now.
+            RefreshGrid();
         }
 
         if (_pending is { } pending && pending.Window == window)
@@ -322,11 +347,13 @@ public sealed class GestureMachine
             return;
         }
 
+        nint target = _target;
         _mode = Mode.Idle;
         _target = 0;
         Hide();
         _host.SetCancelKeyEnabled(false);
         _host.SetTimer(false);
+        EndPreview(target, putBack: true);
     }
 
     /// <summary>The fallback timer fired: stop waiting for the system to report the end of its move.</summary>
@@ -365,6 +392,7 @@ public sealed class GestureMachine
         _systemMoveEnded = false;
         _density = 0;
         _wheel = 0;
+        _previewed = null;
         _pending = null;
 
         // Hand the window back to where it started. From here on only the overlay
@@ -392,6 +420,7 @@ public sealed class GestureMachine
         if (area.IsEmpty || target == 0)
         {
             _host.SetTimer(false);
+            EndPreview(target, putBack: true);
             return;
         }
 
@@ -400,6 +429,9 @@ public sealed class GestureMachine
         var span = anchorFixed ? CellSpan.FromCorners(layout.CellAt(_anchor), end) : CellSpan.Single(end);
         var bounds = layout.WindowBounds(span);
         var grid = new GridPlacement(area, layout.Columns, layout.Rows, span);
+
+        // The placement below is where the window stays; nothing is put back.
+        EndPreview(target, putBack: false);
 
         if (moveEnded)
         {
@@ -429,13 +461,48 @@ public sealed class GestureMachine
 
             var layout = new GridLayout(area, columns, rows, config.WindowGap, config.EdgeGap);
             var span = CellSpan.Single(layout.CellAt(_last));
-            Show(new OverlayModel(area, layout.Columns, layout.Rows, layout.WindowBounds(span), span, OverlayKind.Anchor));
+            var bounds = layout.WindowBounds(span);
+            Show(new OverlayModel(area, layout.Columns, layout.Rows, bounds, span, OverlayKind.Anchor, config.LivePreview));
+            PreviewAt(bounds, config);
         }
         else if (_mode == Mode.Selecting)
         {
             var layout = new GridLayout(_area, columns, rows, config.WindowGap, config.EdgeGap);
             var span = CellSpan.FromCorners(layout.CellAt(_anchor), layout.CellAt(_last));
-            Show(new OverlayModel(_area, layout.Columns, layout.Rows, layout.WindowBounds(span), span, OverlayKind.Select));
+            var bounds = layout.WindowBounds(span);
+            Show(new OverlayModel(_area, layout.Columns, layout.Rows, bounds, span, OverlayKind.Select, config.LivePreview));
+            PreviewAt(bounds, config);
+        }
+    }
+
+    /// <summary>
+    /// Sends the window itself to the selection, when the user wants to see it
+    /// there while choosing. Not before the system has finished handing the window
+    /// back: until then its own move would undo this one.
+    /// </summary>
+    private void PreviewAt(RectI bounds, GestureConfig config)
+    {
+        if (!config.LivePreview || !_systemMoveEnded || _target == 0 || bounds.IsEmpty || bounds == _previewed)
+        {
+            return;
+        }
+
+        _previewed = bounds;
+        _host.Preview(_target, bounds);
+    }
+
+    /// <summary>Forgets the preview, first putting the window back if the selection was abandoned.</summary>
+    private void EndPreview(nint window, bool putBack)
+    {
+        if (_previewed is null)
+        {
+            return;
+        }
+
+        _previewed = null;
+        if (putBack && window != 0)
+        {
+            _host.CancelPreview(window);
         }
     }
 

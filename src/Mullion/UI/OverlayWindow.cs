@@ -92,7 +92,8 @@ internal sealed class OverlayWindow : Window
         var span = CellSpan.FromCorners(
             layout.CellAt(new PointI(width * 3 / 8, height * 3 / 8)),
             layout.CellAt(new PointI(width * 5 / 8, height * 5 / 8)));
-        var model = new OverlayModel(area, layout.Columns, layout.Rows, layout.WindowBounds(span), span, OverlayKind.Select);
+        var model = new OverlayModel(
+            area, layout.Columns, layout.Rows, layout.WindowBounds(span), span, OverlayKind.Select, settings.LivePreview);
 
         var surface = new GridSurface();
         surface.SetAppearance(settings.Appearance);
@@ -107,6 +108,22 @@ internal sealed class OverlayWindow : Window
             dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xE5, 0xE7, 0xEB)), null, new Rect(0, 0, width, height));
             dc.DrawRectangle(Brushes.White, null, new Rect(width * 0.08, height * 0.12, width * 0.5, height * 0.6));
             dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x1F, 0x29, 0x37)), null, new Rect(width * 0.55, height * 0.3, width * 0.38, height * 0.6));
+
+            // With the window following the selection, it is the white window that
+            // sits there, title bar and all.
+            if (model.Live)
+            {
+                var h = model.Highlight;
+                dc.DrawRectangle(Brushes.White, null, new Rect(h.Left, h.Top, h.Width, h.Height));
+                dc.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x3B, 0x4B, 0x63)), null, new Rect(h.Left, h.Top, h.Width, 30));
+                for (int line = 0; line < 6; line++)
+                {
+                    dc.DrawRectangle(
+                        new SolidColorBrush(Color.FromRgb(0xD1, 0xD5, 0xDB)),
+                        null,
+                        new Rect(h.Left + 24, h.Top + 60 + (line * 26), h.Width * (line % 2 == 0 ? 0.7 : 0.5), 10));
+                }
+            }
         }
 
         var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
@@ -142,6 +159,7 @@ internal sealed class OverlayWindow : Window
         private Brush _line = Brushes.White;
         private Brush _fill = Brushes.Transparent;
         private Pen _border = new(Brushes.White, 2);
+        private Pen _frame = new(Brushes.White, 3);
         private bool _showLabel = true;
 
         public void SetModel(OverlayModel model)
@@ -159,16 +177,22 @@ internal sealed class OverlayWindow : Window
             _fill = MakeBrush(appearance.SelectionColor, appearance.SelectionOpacity);
             _border = new Pen(MakeBrush(appearance.SelectionColor, Math.Min(1, appearance.SelectionOpacity + 0.5)), 2);
             _border.Freeze();
+
+            // The frame around the window itself has nothing behind it to lean on,
+            // so it is drawn solid and a little thicker.
+            _frame = new Pen(MakeBrush(appearance.SelectionColor, 1), 3);
+            _frame.Freeze();
             _showLabel = appearance.ShowSizeLabel;
             InvalidateVisual();
         }
 
         protected override void OnRender(DrawingContext dc)
         {
-            dc.DrawRectangle(_tint, null, new Rect(0, 0, ActualWidth, ActualHeight));
+            var whole = new Rect(0, 0, ActualWidth, ActualHeight);
 
             if (_model is not { } model)
             {
+                dc.DrawRectangle(_tint, null, whole);
                 return;
             }
 
@@ -178,8 +202,38 @@ internal sealed class OverlayWindow : Window
             double sx = 1 / dpi.DpiScaleX;
             double sy = 1 / dpi.DpiScaleY;
             var area = model.Area;
-            var layout = new GridLayout(area, model.Columns, model.Rows);
 
+            var highlight = model.Highlight;
+            var rect = new Rect(
+                (highlight.Left - area.Left) * sx,
+                (highlight.Top - area.Top) * sy,
+                Math.Max(0, highlight.Width * sx),
+                Math.Max(0, highlight.Height * sy));
+            bool selection = rect.Width >= 3 && rect.Height >= 3;
+            var inner = selection ? Rect.Inflate(rect, -1, -1) : Rect.Empty;
+
+            // When the window itself sits in the selection, the overlay must not
+            // cover it: the tint and the grid lines stop at the selection's edge,
+            // leaving the window as bright and clean as it will be.
+            bool framed = model.Live && selection;
+            if (framed)
+            {
+                var outside = new CombinedGeometry(
+                    GeometryCombineMode.Exclude, new RectangleGeometry(whole), new RectangleGeometry(inner, 4, 4));
+                outside.Freeze();
+                dc.DrawGeometry(_tint, null, outside);
+
+                // Invisible, but solid as far as Windows is concerned, so the mouse
+                // stays with the overlay here too and not with the window beneath.
+                dc.DrawRectangle(Solid, null, rect);
+                dc.PushClip(outside);
+            }
+            else
+            {
+                dc.DrawRectangle(_tint, null, whole);
+            }
+
+            var layout = new GridLayout(area, model.Columns, model.Rows);
             for (int c = 1; c < layout.Columns; c++)
             {
                 double x = (layout.ColumnEdge(c) - area.Left) * sx;
@@ -192,28 +246,32 @@ internal sealed class OverlayWindow : Window
                 dc.DrawRectangle(_line, null, new Rect(0, y, area.Width * sx, sy));
             }
 
-            var highlight = model.Highlight;
-            var rect = new Rect(
-                (highlight.Left - area.Left) * sx,
-                (highlight.Top - area.Top) * sy,
-                Math.Max(0, highlight.Width * sx),
-                Math.Max(0, highlight.Height * sy));
+            if (framed)
+            {
+                dc.Pop();
+            }
 
-            if (rect.Width < 3 || rect.Height < 3)
+            if (!selection)
             {
                 return;
             }
 
-            var inner = Rect.Inflate(rect, -1, -1);
-            dc.DrawRoundedRectangle(_fill, _border, inner, 4, 4);
+            if (framed)
+            {
+                dc.DrawRoundedRectangle(null, _frame, inner, 4, 4);
+            }
+            else
+            {
+                dc.DrawRoundedRectangle(_fill, _border, inner, 4, 4);
+            }
 
             if (_showLabel)
             {
-                DrawLabel(dc, model, rect, dpi.PixelsPerDip);
+                DrawLabel(dc, model, rect, dpi.PixelsPerDip, atBottom: framed);
             }
         }
 
-        private static void DrawLabel(DrawingContext dc, OverlayModel model, Rect rect, double pixelsPerDip)
+        private static void DrawLabel(DrawingContext dc, OverlayModel model, Rect rect, double pixelsPerDip, bool atBottom)
         {
             string size = $"{model.Highlight.Width} × {model.Highlight.Height}";
             string text = model.Span is { } span ? $"{span.Columns} × {span.Rows}   ·   {size}" : size;
@@ -234,9 +292,11 @@ internal sealed class OverlayWindow : Window
                 return;
             }
 
+            // In the middle of a coloured rectangle; near the bottom edge when the
+            // window itself is showing there, where it hides the least.
             var pill = new Rect(
                 rect.Left + ((rect.Width - width) / 2),
-                rect.Top + ((rect.Height - height) / 2),
+                atBottom ? rect.Bottom - height - 10 : rect.Top + ((rect.Height - height) / 2),
                 width,
                 height);
 
@@ -245,6 +305,7 @@ internal sealed class OverlayWindow : Window
         }
 
         private static readonly Brush LabelBackground = MakeBrush("#000000", 0.6);
+        private static readonly Brush Solid = MakeBrush("#000000", 1.0 / 255);
 
         private static Brush MakeBrush(string hex, double opacity)
         {
